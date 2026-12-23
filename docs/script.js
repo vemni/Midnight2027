@@ -15,28 +15,55 @@ function show(id){
 }
 document.querySelectorAll('[data-next]').forEach(b=>b.onclick=()=>show(b.closest('section').nextElementSibling.id))
 const [key, giftCode] = location.hash.slice(1).split(".")
-// Kişiye özel bağlantıyı otomatik aç
-if (key && giftCode) {
-    document.querySelector("#lock input").value = giftCode;
-    document.querySelector("#lock form").style.display = "none";
-    document.querySelector("#lock h2").textContent =
-        "Hediyen hazırlanıyor...";
-
-    document.querySelector("#lock form").requestSubmit();
+const lockForm = $('#lock form')
+let loadingGift = false
+async function loadGift(code) {
+ if (loadingGift) return
+ const title = $('#lock h2'), message = $('#lock p')
+ if (!/^[a-f0-9]{48}$/.test(key) || !/^[A-Za-z0-9_-]{16}$/.test(code || '')) {
+  title.textContent='Bağlantı veya kod eksik'
+  message.textContent='Gönderilen bağlantının tamamını aç.'
+  return
+ }
+ loadingGift = true
+ lockForm.hidden = true
+ title.textContent='Hediyen hazırlanıyor...'
+ message.textContent=''
+ const ctrl = new AbortController()
+ const timer = setTimeout(()=>ctrl.abort(), 25000)
+ let stage='Ayar dosyası'
+ try {
+  const config = await fetch('./endpoint.json',{cache:'no-store',signal:ctrl.signal})
+  if(!config.ok) throw new Error('HTTP '+config.status)
+  const {url}=await config.json()
+  if(typeof url!=='string'||!/^https:\/\/[a-z0-9]+\.supabase\.co\/functions\/v1\/hediye\/?$/.test(url))throw new Error('Fonksiyon adresi geçersiz.')
+  stage='Hediye'
+  const response=await fetch(url,{method:'POST',body:JSON.stringify({key,code}),signal:ctrl.signal})
+  if(!response.ok)throw new Error('HTTP '+response.status)
+  const result=await response.json()
+  if(!result.name||!Array.isArray(result.photos)||!result.photos.length||!Array.isArray(result.wishes)||!result.wishes.length)throw new Error('İçerik eksik.')
+  data=result
+  $('#lock input').value=''
+  if(data.music)audio.src=data.music
+  show('intro')
+ }catch(error){
+  title.textContent='Hediye açılamadı'
+  message.textContent=stage+' — '+(ctrl.signal.aborted?'İstek zaman aşımına uğradı.':error.message)
+  if(giftCode){
+   let retry=$('#retryGift')
+   if(!retry){
+    retry=document.createElement('button')
+    retry.type='button';retry.id='retryGift';retry.textContent='Yeniden dene'
+    retry.onclick=()=>{retry.hidden=true;loadGift(giftCode)}
+    message.after(retry)
+   }
+   retry.hidden=false
+  }else lockForm.hidden=false
+ }finally{clearTimeout(timer);loadingGift=false}
 }
-
-$('form').onsubmit=async e=>{
+lockForm.onsubmit=e=>{
  e.preventDefault()
- try{
- const endpoint=(await (await fetch('endpoint.json')).json()).url
- const response=await fetch(endpoint,{method:'POST',body:JSON.stringify({key,code:$('#lock input').value.trim()})})
- if(!response.ok)throw Error()
- data=await response.json()
- if(!data.name)throw Error()
- $('#lock input').value=''
- if(data.music)audio.src=data.music
- show('intro')
- }catch{$('#lock p').textContent='Hediye açılamadı. Bağlantıyı, kodu ve internetini kontrol et.'}
+ loadGift($('#lock input').value.trim())
 }
 audio.volume=.28
 audio.onplaying=()=>$('#sound').textContent='♫　Ses açık'
@@ -573,6 +600,7 @@ function formName(mode='enter'){
 nameButton.onclick=()=>formName('replay')
 
 show(key?'lock':'intro');resize();setPull(0)
+if(key && giftCode) loadGift(giftCode)
 if(!calm)requestAnimationFrame(paint)
 
 
