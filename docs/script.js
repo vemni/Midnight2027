@@ -14,8 +14,16 @@ function show(id){
  document.body.dataset.scene=id; if(id==='end')celebrate()
 }
 document.querySelectorAll('[data-next]').forEach(b=>b.onclick=()=>show(b.closest('section').nextElementSibling.id))
-const key=location.hash.slice(1)
+const [key, giftCode] = location.hash.slice(1).split(".")
+// Kişiye özel bağlantıyı otomatik aç
+if (key && giftCode) {
+    document.querySelector("#lock input").value = giftCode;
+    document.querySelector("#lock form").style.display = "none";
+    document.querySelector("#lock h2").textContent =
+        "Hediyen hazırlanıyor...";
 
+    document.querySelector("#lock form").requestSubmit();
+}
 
 $('form').onsubmit=async e=>{
  e.preventDefault()
